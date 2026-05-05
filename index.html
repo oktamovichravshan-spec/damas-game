@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Damas Galaxy: Final</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; touch-action: none; font-family: 'Arial', sans-serif; }
+        #ui { position: absolute; top: 20px; left: 20px; color: white; z-index: 10; pointer-events: none; }
+        #score-box { font-size: 24px; color: #ff0055; text-shadow: 2px 2px #000; font-weight: bold; }
+        #coin-box { font-size: 20px; color: #ffff00; }
+        #garage { 
+            position: absolute; inset: 0; background: radial-gradient(circle, #200, #000); 
+            display: flex; flex-direction: column; align-items: center; justify-content: center; 
+            z-index: 100; color: white; text-align: center;
+        }
+        .item { 
+            background: rgba(255,0,0,0.1); padding: 15px; margin: 8px; border-radius: 12px; 
+            width: 85%; display: flex; justify-content: space-between; align-items: center; border: 1px solid #500;
+        }
+        .buy-btn { background: #28a745; color: white; border: none; padding: 10px 15px; border-radius: 8px; font-weight: bold; }
+        #nitro-btn { 
+            position: absolute; bottom: 35px; right: 35px; width: 80px; height: 80px; 
+            background: radial-gradient(#ff0055, #990022); border-radius: 50%; 
+            border: 4px solid white; color: white; font-weight: bold;
+            display: flex; align-items: center; justify-content: center; z-index: 50;
+            box-shadow: 0 0 25px #ff0055; transition: 0.2s;
+        }
+        #nitro-btn.disabled { background: #333; box-shadow: none; border-color: #555; font-size: 26px; }
+        #gameover { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+            background: rgba(20,0,0,0.98); padding: 40px; border-radius: 20px; 
+            border: 4px solid #ff0000; color: white; text-align: center; display: none; z-index: 200;
+        }
+    </style>
+</head>
+<body>
+    <div id="garage">
+        <h1 style="color: #ff0055;">HARDCORE GARAJ 💀</h1>
+        <p>Hamyon: <span id="total-coins-ui">0</span> 💰</p>
+        <div class="item"><span>DOHC 1.6+ Motor</span><button class="buy-btn" onclick="buyEngine()" id="engine-btn">30 💰</button></div>
+        <div class="item"><span>Super Magnit</span><button class="buy-btn" onclick="buyMagnet()" id="magnet-btn">15 💰</button></div>
+        <button onclick="startGame()" style="background: #ff0055; color: #fff; padding: 18px 50px; font-size: 22px; margin-top: 25px; border-radius: 50px; font-weight: bold; border: none;">START 🚀</button>
+    </div>
+    <div id="ui"><div id="score-box">MASOFA: 0m</div><div id="coin-box">TANGALAR: 0</div></div>
+    <div id="nitro-btn">NITRO</div>
+    <div id="gameover"><h1>PORTLASH! 💥</h1><p id="stats"></p><button onclick="location.reload()" style="padding: 12px 25px;">QAYTADAN</button></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script>
+        let scene, camera, renderer, damas, stars, nitroTrail;
+        let obstacles = [], coins = [];
+        let score = 0, currentRunCoins = 0;
+        let isNitro = false, isGameOver = false, gameActive = false, canUseNitro = true;
+        let totalCoins = parseInt(localStorage.getItem('damas_coins')) || 50;
+        let engineLevel = parseInt(localStorage.getItem('damas_engine')) || 0;
+        let magnetLevel = parseInt(localStorage.getItem('damas_magnet')) || 0;
+        let speedMult = 1.0;
+
+        function updateGarageUI() {
+            document.getElementById('total-coins-ui').innerText = totalCoins;
+            document.getElementById('engine-btn').innerText = engineLevel >= 5 ? "MAX" : (30 + (engineLevel * 20)) + " 💰";
+            document.getElementById('magnet-btn').innerText = magnetLevel >= 5 ? "MAX" : (15 + (magnetLevel * 15)) + " 💰";
+        }
+        function buyEngine() {
+            let price = 30 + (engineLevel * 20);
+            if(totalCoins >= price && engineLevel < 5) { totalCoins -= price; engineLevel++; saveData(); updateGarageUI(); }
+        }
+        function buyMagnet() {
+            let price = 15 + (magnetLevel * 15);
+            if(totalCoins >= price && magnetLevel < 5) { totalCoins -= price; magnetLevel++; saveData(); updateGarageUI(); }
+        }
+        function saveData() {
+            localStorage.setItem('damas_coins', totalCoins);
+            localStorage.setItem('damas_engine', engineLevel);
+            localStorage.setItem('damas_magnet', magnetLevel);
+        }
+        function startGame() { document.getElementById('garage').style.display = 'none'; gameActive = true; speedMult = 1.2 + (engineLevel * 0.2); init(); }
+
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 8;
+            renderer = new THREE.WebGLRenderer({ antialias: false });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+            scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+            damas = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 2.5), new THREE.MeshPhongMaterial({ color: 0xffffff }));
+            damas.add(body);
+            nitroTrail = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0, 6, 16), new THREE.MeshBasicMaterial({ color: 0xff0055, transparent: true, opacity: 0 }));
+            nitroTrail.rotation.x = Math.PI/2; nitroTrail.position.z = -3;
+            damas.add(nitroTrail);
+            scene.add(damas);
+            const starPoints = [];
+            for(let i=0; i<2000; i++) starPoints.push((Math.random()-0.5)*300, (Math.random()-0.5)*300, (Math.random()-0.5)*300);
+            const starGeo = new THREE.BufferGeometry();
+            starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPoints, 3));
+            stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.2 }));
+            scene.add(stars);
+            spawnLoop();
+            animate();
+        }
+
+        const nitroBtn = document.getElementById('nitro-btn');
+        nitroBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if(!canUseNitro || isGameOver) return;
+            canUseNitro = false; isNitro = true; speedMult *= 2.0; nitroTrail.material.opacity = 0.9;
+            nitroBtn.innerText = "🔥"; nitroBtn.classList.add('disabled');
+            setTimeout(() => {
+                isNitro = false; speedMult /= 2.0; nitroTrail.material.opacity = 0;
+                let t = 7; nitroBtn.innerText = t;
+                let timer = setInterval(() => {
+                    t--; if(t > 0) nitroBtn.innerText = t;
+                    else { clearInterval(timer); canUseNitro = true; nitroBtn.innerText = "NITRO"; nitroBtn.classList.remove('disabled'); }
+                }, 1000);
+            }, 3000);
+        });
+
+        function createRock() {
+            const rockGrp = new THREE.Group();
+            const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(Math.random()*1.5+1.2, 0), new THREE.MeshPhongMaterial({ color: 0x444444 }));
+            rockGrp.add(rock);
+            rockGrp.position.set((Math.random()-0.5)*28, (Math.random()-0.5)*20, -150);
+            scene.add(rockGrp); obstacles.push(rockGrp);
+        }
+        function createCoin() {
+            const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.2, 20), new THREE.MeshPhongMaterial({ color: 0xffff00 }));
+            coin.rotation.x = Math.PI/2; coin.position.set((Math.random()-0.5)*28, (Math.random()-0.5)*20, -150);
+            scene.add(coin); coins.push(coin);
+        }
+        function spawnLoop() {
+            if (isGameOver) return;
+            Math.random() > 0.25 ? createRock() : createCoin();
+            setTimeout(spawnLoop, Math.max(100, 800 / speedMult));
+        }
+
+        window.addEventListener('touchmove', (e) => {
+            if (!gameActive || isGameOver) return;
+            let x = (e.touches[0].clientX / window.innerWidth) * 2 - 1;
+            let y = -(e.touches[0].clientY / window.innerHeight) * 2 + 1;
+            damas.position.x = x * 11; damas.position.y = y * 9;
+        }, {passive: false});
+
+        function animate() {
+            if (isGameOver) return;
+            requestAnimationFrame(animate);
+            stars.position.z += 0.8 * speedMult;
+            if(stars.position.z > 50) stars.position.z = 0;
+            let currentBaseSpeed = (1.2 + (engineLevel * 0.2)) + (Math.floor(score / 12) * 0.25);
+            if(!isNitro) speedMult = currentBaseSpeed;
+            obstacles.forEach((obj, i) => {
+                obj.position.z += 1.3 * speedMult;
+                if (obj.position.distanceTo(damas.position) < 2.5 && !isNitro) endGame();
+                if (obj.position.z > 15) { scene.remove(obj); obstacles.splice(i, 1); score++; updateUI(); }
+            });
+            coins.forEach((coin, i) => {
+                coin.position.z += 1.2 * speedMult;
+                if(magnetLevel > 0 && coin.position.distanceTo(damas.position) < (4 + magnetLevel * 3)) coin.position.lerp(damas.position, 0.2);
+                if (coin.position.distanceTo(damas.position) < 2.0) { scene.remove(coin); coins.splice(i, 1); currentRunCoins++; totalCoins++; updateUI(); }
+                if (coin.position.z > 15) { scene.remove(coin); coins.splice(i, 1); }
+            });
+            renderer.render(scene, camera);
+        }
+        function updateUI() {
+            document.getElementById('score-box').innerText = "MASOFA: " + score + "m";
+            document.getElementById('coin-box').innerText = "TANGALAR: " + currentRunCoins;
+        }
+        function endGame() { isGameOver = true; saveData(); document.getElementById('stats').innerText = "Tangalar: " + currentRunCoins; document.getElementById('gameover').style.display = 'block'; }
+        updateGarageUI();
+    </script>
+</body>
+</html>
